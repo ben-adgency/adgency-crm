@@ -1,0 +1,108 @@
+// Adgency CRM — data model
+// Hierarchy: Client (folder) -> Task -> Subtask (self-relation)
+// Tasks get scheduled into a calendar week (weekStart = Monday of that week),
+// which surfaces them on the shared Design Board and in personal views.
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A member of the agency team.
+model Member {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?  @unique
+  role      Role     @default(DESIGNER)
+  /// Hex color used to identify the member across boards.
+  color     String   @default("#6366f1")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  assignedTasks Task[] @relation("AssignedTasks")
+  reportedTasks Task[] @relation("ReportedTasks")
+}
+
+/// A client folder. Creative strategists set up upcoming tasks here.
+model Client {
+  id        String   @id @default(cuid())
+  name      String
+  color     String   @default("#0ea5e9")
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tasks Task[]
+}
+
+/// A unit of work. Can be a top-level task or a subtask (via parent).
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  type        TaskType   @default(DESIGN)
+  status      TaskStatus @default(TODO)
+
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId String
+
+  /// Person doing the work (e.g. the designer).
+  assignee   Member? @relation("AssignedTasks", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assigneeId String?
+
+  /// Person the work is reported to.
+  reporter   Member? @relation("ReportedTasks", fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterId String?
+
+  dueDate DateTime?
+
+  /// Monday (UTC) of the calendar week the task is scheduled into.
+  /// null = unscheduled / backlog. Drives the Design Board grouping.
+  weekStart DateTime?
+
+  briefingUrl String?
+  figmaUrl    String?
+  uploadUrl   String?
+
+  /// Self-relation for subtasks.
+  parent   Task?   @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  parentId String?
+  subtasks Task[]  @relation("Subtasks")
+
+  /// Ordering within a column / list.
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([weekStart])
+  @@index([assigneeId])
+  @@index([parentId])
+}
+
+enum Role {
+  ADMIN
+  STRATEGIST
+  DESIGNER
+}
+
+enum TaskType {
+  DESIGN
+  COPY
+  VIDEO
+  OTHER
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
